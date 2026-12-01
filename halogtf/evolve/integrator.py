@@ -1,4 +1,6 @@
 import numpy as np
+from halogtf.io.checkpoint import write_checkpoint
+from halogtf.io.write import finalize_time_evolution, write_profile_snapshot, write_log_entry, write_time_evolution
 from halogtf.io.write import write_profile_snapshot, write_log_entry, write_time_evolution
 from halogtf.evolve.transport import conduct_implicit_tcool_dulim
 from halogtf.evolve.hydrostatic import revirialize, STATUS_SHELL_CROSSING #, compute_mass
@@ -16,7 +18,7 @@ def run_until_stop(state, start_step, **kwargs):
     # User halting criteria
     steps       = kwargs.get('steps', None)
     time_limit  = kwargs.get('stoptime', None)
-    rho0_limit = kwargs.get('rho0', None)
+    rho0_limit  = kwargs.get('rho0', None)
     step_i      = state.step_count if steps is not None else None
     time_i      = state.t if time_limit is not None else None
 
@@ -26,13 +28,9 @@ def run_until_stop(state, start_step, **kwargs):
     
     t_evol = bool(io.t_evol); profiles = bool(io.profiles); chatter = bool(io.chatter)
     t_halt = float(stop.t_halt); rho0_halt = float(stop.rho0_halt)
-    if t_evol:
-        rho0_last_tevol = float(state.rho[0])
-        drho_tevol = float(io.drho_tevol)
-    if profiles:
-        rho0_last_prof = float(state.rho[0])
-        drho_prof = float(io.drho_prof)
-    nlog = int(io.nlog); nupdate = int(io.nupdate)
+    drho_tevol = float(io.drho_tevol); drho_prof = float(io.drho_prof)
+    nlog = int(io.nlog); nupdate = int(io.nupdate); ncheckpoint = io.ncheckpoint
+
     grid_splitting = bool(grid.grid_splitting); drfrac_max = float(grid.drfrac_max); drfrac_min = float(grid.drfrac_min)
 
     # For time-stepping
@@ -103,51 +101,54 @@ def run_until_stop(state, start_step, **kwargs):
         if chatter and step_count % nupdate == 0:
             print(f"Completed step {step_count}", end='\r', flush=True)
 
-        ###########################
-        ### 4. Halting criteria ###
-        ###########################
+        ######################################
+        ### 4. Halting and Output Triggers ###
+        ######################################
         rho0 = state.rho[0]
+        invalid = not np.isfinite(rho0)
 
-        # Check halting criteria
-        if rho0 > rho0_halt:
-            if state.t > 50:
-                if chatter:
-                    print("Simulation halted: central density exceeds halting value")
-                break
-        if np.isnan(rho0):
-            if chatter:
-                print("Simulation halted: central density is nan")
-            break
-
-        # User halting criteria
-        if (
+        # Triggering criteria
+        density_stop = rho0 > rho0_halt and state.t > 50
+        user_stop = (
             (steps is not None and step_count - step_i >= steps)
             or (time_limit is not None and state.t - time_i >= time_limit)
             or (rho0_limit is not None and rho0 >= rho0_limit)
-        ):
+        )
+        final = invalid or density_stop or user_stop or state.t >= t_halt
+        checkpoint_due = step_count % ncheckpoint == 0 and not invalid
+        force_output = checkpoint_due or final
+
+        profile_due = profiles and abs(rho0 - state.rho0_last_prof) / state.rho0_last_prof > drho_prof
+        history_due = t_evol and abs(rho0 - state.rho0_last_tevol) / state.rho0_last_tevol > drho_tevol
+
+        # Check output criteria
+        if force_output or profile_due:
+            write_profile_snapshot(state)
+            state.rho0_last_prof = float(rho0)
+
+        if force_output or profile_due or history_due:
+            write_time_evolution(state)
+
+        if force_output or history_due:
+            state.rho0_last_tevol = float(rho0)
+
+        if final or step_count % nlog == 0:
+            write_log_entry(state, start_step)
+
+        if checkpoint_due:
+            write_checkpoint(state)
+
+        # Check halting criteria
+        if final:
+            finalize_time_evolution(state)
             if chatter:
-                print("Simulation halted: user stopping condition reached")
+                if invalid:
+                    print("Simulation halted: central density is nonfinite")
+                elif density_stop:
+                    print("Simulation halted: central density exceeds halting value")
+                elif user_stop:
+                    print("Simulation halted: user stopping condition reached")
             break
-
-        #########################
-        ### 5. Output to disk ###
-        #########################
-
-        # Check I/O criteria
-        # Write profile to disk
-        if profiles:
-            drho_for_prof = np.abs(rho0 - rho0_last_prof) / rho0_last_prof
-            if drho_for_prof > drho_prof:
-                rho0_last_prof = rho0
-                write_profile_snapshot(state)
-                write_time_evolution(state) # Always have a time evolution column concurrent with a profile
-
-        # Track time evolution
-        if t_evol: 
-            drho_for_tevol = np.abs(rho0 - rho0_last_tevol) / rho0_last_tevol
-            if drho_for_tevol > drho_tevol:
-                rho0_last_tevol = rho0
-                write_time_evolution(state)
 
         ##############
         ### 6. Log ###

@@ -51,8 +51,14 @@ Holds the dynamically evolving quantities:
 * A `run()` method to evolve the system until collapse or a stopping condition is reached
 
 Construct an initialized state with `State.from_config(config)`. Optionally pass
-`ic_filepath` to start a new run from a saved profile. `State.from_dir()` is not
-implemented and raises an error; it cannot resume a saved simulation.
+`ic_filepath` to start a new run from a saved profile. 
+
+`State.from_checkpoint()` is used to resume a halted simulation from its last saved checkpoint:
+
+```python
+state = State.from_checkpoint("Model20031")
+state.run(steps=1_000_000)  # additional steps
+```
 
 `r` and `m` are edge arrays of length N+1. `rho`, `v2`, and the cell diagnostics
 have length N and are associated with `rmid`.

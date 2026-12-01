@@ -407,16 +407,26 @@ def write_time_evolution(state, last=False):
         print("Time evolution file initialized.")
 
     if last:
-        tevol_data = extract_time_evolution_data(filepath)
-        dlnmc_dlnvc = calc_dlnmc_dlnvc(tevol_data['m_c'], tevol_data['v2_c'], 31)
-        _append_column_to_time_evolution_file(filepath, "dlnmc_dlnvc", dlnmc_dlnvc)
-        dlnrhoc_dlnvc = calc_dlnrhoc_dlnvc(tevol_data['rho_c'], tevol_data['v2_c'], 31)
-        _append_column_to_time_evolution_file(filepath, "dlnrhocdlnvc", dlnrhoc_dlnvc)
-        zeta_c = calc_balberg_zeta(tevol_data['m_c'], tevol_data['v2_c'], 31)
-        _append_column_to_time_evolution_file(filepath, "zeta_balb", zeta_c)
+        finalize_time_evolution(state)
 
-        if state.config.io.chatter:
-            print("Time evolution file finalized.")
+
+def finalize_time_evolution(state):
+    """Add the derived slope columns after committing the base history."""
+    io = state.config.io
+    filepath = os.path.join(io.base_dir, io.model_dir, "time_evolution.txt")
+    tevol_data = extract_time_evolution_data(filepath)
+
+    dlnmc_dlnvc = calc_dlnmc_dlnvc(tevol_data['m_c'], tevol_data['v2_c'], 31)
+    _append_column_to_time_evolution_file(filepath, "dlnmc_dlnvc", dlnmc_dlnvc)
+
+    dlnrhoc_dlnvc = calc_dlnrhoc_dlnvc(tevol_data['rho_c'], tevol_data['v2_c'], 31)
+    _append_column_to_time_evolution_file(filepath, "dlnrhoc_dlnvc", dlnrhoc_dlnvc)
+
+    zeta_c = calc_balberg_zeta(tevol_data['m_c'], tevol_data['v2_c'], 31)
+    _append_column_to_time_evolution_file(filepath, "zeta_balb", zeta_c)
+
+    if state.config.io.chatter:
+        print("Time evolution file finalized.")
 
 def _update_file(filepath, header, new_line, index):
     """

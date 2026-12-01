@@ -67,6 +67,9 @@ class State:
         state.reset(ic_filepath=ic_filepath)                                    # Initialize all state variables
 
         make_dir(state)                                  # Create the model directory if it doesn't exist
+        # Remove any existing checkpoint file to avoid confusion with the new run
+        (Path(config.io.base_dir) / config.io.model_dir / "checkpoint.npz").unlink(missing_ok=True) 
+
         write_char_params(state)                         # Write model characteristic parameters to disk
         write_metadata(state)                            # Write model metadata to disk
         write_profile_snapshot(state, initialize=True)   # Write initial snapshot to disk
@@ -74,27 +77,19 @@ class State:
         return state
 
     @classmethod
-    def from_dir(cls, model_dir: str, snapshot: None | int = None):
+    def from_checkpoint(cls, model_dir: str):
         """
-        Restart from a model directory (not implemented).
-
-        This method currently raises RuntimeError. Use from_config with
-        ic_filepath to start a new run from a saved profile; that resets time.
+        Restart from a checkpoint file.
 
         Parameters
         ----------
         model_dir : str
             Path to the model directory containing simulation data.
-        snapshot : int, optional
-            Snapshot index to load. If None, loads the latest snapshot.
 
-        Raises
-        ------
-        RuntimeError
-            Restart support is not implemented.
         """
-        raise RuntimeError("State.from_dir restart support is not implemented")
-
+        from halogtf.io.checkpoint import read_checkpoint
+        return read_checkpoint(cls, model_dir)
+    
     @classmethod
     def make_ic_file(cls, config, ic_filepath):
         """
@@ -475,6 +470,15 @@ class State:
         self.dt = 1e-6                      # Initial time step (will be updated adaptively)
         self.du_max = 0.0                   # Max du of most recent step (used for adaptive time stepping)
 
+        # Output triggers
+        self.rho0_last_prof = float(self.rho[0])
+        self.rho0_last_tevol = float(self.rho[0])
+
+        # A freshly loaded checkpoint stores its ID here. On the first run(), we
+        # verify that ID and rewind the output files to the saved step. We then
+        # clear it so later run() calls continue forward. Fresh runs start with None.
+        self._checkpoint_to_replay = None
+
         # Recompute both conventions after initialization and relaxation.
         self._update_transport_diagnostics()
 
@@ -510,6 +514,7 @@ class State:
         """
         from halogtf.evolve.integrator import run_until_stop
         from halogtf.io.write import write_log_entry, write_profile_snapshot, write_time_evolution
+        from halogtf.io.checkpoint import restore_checkpoint_outputs
         from time import time as _now
 
         start = _now()
@@ -524,18 +529,17 @@ class State:
         if rho0 is not None:
             kwargs['rho0'] = rho0
 
-        # Write initial state to disk 
-        write_profile_snapshot(self)
-        write_time_evolution(self)
-        write_log_entry(self, start_step)
+        if self._checkpoint_to_replay is not None:
+            restore_checkpoint_outputs(self)
+
+        elif self.step_count == 0:
+            # Write initial state to disk 
+            write_profile_snapshot(self)
+            write_time_evolution(self)
+            write_log_entry(self, start_step)
 
         # Integrate forward in time until a halting criterion is met
         run_until_stop(self, start_step, **kwargs)
-
-        # Write final state to disk
-        write_profile_snapshot(self)
-        write_time_evolution(self, last=True)
-        write_log_entry(self, start_step)
 
         end = _now()
         _print_time(start, end, funcname="run()")

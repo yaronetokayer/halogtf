@@ -19,6 +19,8 @@ class IOParams:
         Timesteps between logging output.
     nupdate : int
         Timesteps between updating instantaneous timestep counter visual
+    ncheckpoint : int
+        Timesteps between writing checkpoint files.
     t_evol : bool
         Enable density-triggered time-history output. Run endpoints and
         profile snapshots still write concurrent time-history rows.
@@ -40,6 +42,7 @@ class IOParams:
                  base_dir: str = None, 
                  nlog: int = 100000,
                  nupdate: int = 1000,
+                 ncheckpoint: int = 5_000_000,
                  t_evol : bool = True,
                  profiles : bool = True,
                  drho_prof : float = 0.1,
@@ -51,6 +54,7 @@ class IOParams:
         self._base_dir = None
         self._nlog = nlog
         self._nupdate = nupdate
+        self._ncheckpoint = ncheckpoint
         self._t_evol = t_evol
         self._profiles = profiles
         self._drho_prof = drho_prof
@@ -63,6 +67,7 @@ class IOParams:
         self.base_dir = base_dir or os.getcwd()
         self.nlog = nlog
         self.nupdate = nupdate
+        self.ncheckpoint = ncheckpoint
         self.t_evol = t_evol
         self.profiles = profiles
         self.drho_prof = drho_prof
@@ -137,6 +142,18 @@ class IOParams:
         self._nupdate = value
 
     @property
+    def ncheckpoint(self):
+        return self._ncheckpoint
+
+    @ncheckpoint.setter
+    def ncheckpoint(self, value):
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise TypeError("ncheckpoint must be an integer")
+        if value <= 0:
+            raise ValueError("ncheckpoint must be positive")
+        self._ncheckpoint = value
+
+    @property
     def t_evol(self):
         return self._t_evol
 
@@ -201,7 +218,7 @@ class IOParams:
         self._chatter = value
 
     def __repr__(self):
-        all_attrs = ['model_no', 'model_dir', 'base_dir', 'nlog', 'nupdate', 't_evol', 'profiles', 'drho_prof', 'drho_tevol', 'overwrite', 'chatter']
+        all_attrs = ['model_no', 'model_dir', 'base_dir', 'nlog', 'nupdate', 'ncheckpoint', 't_evol', 'profiles', 'drho_prof', 'drho_tevol', 'overwrite', 'chatter']
         attr_strs = []
 
         for attr in all_attrs:
