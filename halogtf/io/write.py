@@ -420,7 +420,7 @@ def finalize_time_evolution(state):
     _append_column_to_time_evolution_file(filepath, "dlnmc_dlnvc", dlnmc_dlnvc)
 
     dlnrhoc_dlnvc = calc_dlnrhoc_dlnvc(tevol_data['rho_c'], tevol_data['v2_c'], 31)
-    _append_column_to_time_evolution_file(filepath, "dlnrhoc_dlnvc", dlnrhoc_dlnvc)
+    _append_column_to_time_evolution_file(filepath, "dlnrhocdlnvc", dlnrhoc_dlnvc)
 
     zeta_c = calc_balberg_zeta(tevol_data['m_c'], tevol_data['v2_c'], 31)
     _append_column_to_time_evolution_file(filepath, "zeta_balb", zeta_c)

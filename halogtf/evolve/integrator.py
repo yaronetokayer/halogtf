@@ -150,13 +150,6 @@ def run_until_stop(state, start_step, **kwargs):
                     print("Simulation halted: user stopping condition reached")
             break
 
-        ##############
-        ### 6. Log ###
-        ##############
-
-        if step_count % nlog == 0:
-            write_log_entry(state, start_step)
-
     if state.t >= t_halt:
         if chatter:
             print("Simulation halted: max time exceeded")

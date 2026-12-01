@@ -530,6 +530,9 @@ class State:
             kwargs['rho0'] = rho0
 
         if self._checkpoint_to_replay is not None:
+            if self.t >= self.config.stop.t_halt:
+                print("Loaded snapshot occurs after halting time.")
+                return
             restore_checkpoint_outputs(self)
 
         elif self.step_count == 0:
