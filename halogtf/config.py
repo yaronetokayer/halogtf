@@ -65,7 +65,7 @@ class Config:
         """
         Build a Config from the nested dict produced by halogtf.io.read.import_metadata().
 
-        Reconstructs parameters only; State.from_dir restart is not implemented.
+        State.from_checkpoint() also uses this method to restore saved parameters.
 
         The `meta` dict is expected to have sections like:
           "_init", "grid", "io", "num", "stop", "scatter", "cosmo"

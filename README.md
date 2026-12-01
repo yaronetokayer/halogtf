@@ -115,12 +115,12 @@ Alternatively, you can call `from halogtf import Config, State`.  In that case, 
 
 We can also run for a specified duration:
 ```python
-state.run(steps=100) # Run for 100 simulation steps
-state.run(stoptime=55.0) # Run for a duration of 55.0 simulation time units
-state.run(rho_c=5000.0) # Run until the central density exceeds 5000.0
+state.run(steps=100)       # Run for 100 simulation steps
+state.run(duration=55.0)   # Advance by 55.0 simulation time units
+state.run(rho0=5000.0)     # Stop at an innermost-cell density of 5000 rho_s
 ```
 
-The first satisfied user or configuration stopping condition ends the run. The configured density limit is checked only after time > 50; `run(rho0=...)` applies immediately after a step. Multiple `run()` commands can be executed in succession, and each will continue from the current state.  Call `state.reset()` to reset the state to its initial condition and reset the step counter.
+Each call checks the current state before advancing and again after each accepted step. Any satisfied limit ends the call. Set `config.stop.v0_halt` to the maximum innermost-cell 1D dispersion in units of `v_s` (default `float("inf")`). This limit applies from the start and on resume. The configured density guard `rho0_halt` applies only after `t > 50` in case the initial profile is cuspy. The per-call `rho0` limit applies at any time. Successive calls continue from the current state. A threshold crossing can fall inside the final timestep. all `state.reset()` to reset the state to its initial condition and reset the step counter.
 
 To customize defaults:
 
@@ -183,8 +183,9 @@ physical time divided by this new `t_s`, not the old amplitude-only time unit.
 moments and `F` equal one. See the [units reference](docs/output-reference.md#units-and-normalization)
 for conversions and the corresponding `state.char` attributes.
 
-`stop.t_halt` is an **absolute** time in the new units; `run(stoptime=...)`
-is an additional duration in those units.
+`stop.t_halt` is an **absolute** simulation time. `run(duration=...)` measures
+additional time from the beginning of that call, in the same units.
+`stoptime` remains available as a deprecated keyword alias.
 
 ### Reusing initial conditions
 

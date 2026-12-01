@@ -1,33 +1,29 @@
+import math
 import numpy as np
-from halogtf.io.checkpoint import write_checkpoint
+from halogtf.io.checkpoint import restore_checkpoint_outputs, write_checkpoint
 from halogtf.io.write import finalize_time_evolution, write_profile_snapshot, write_log_entry, write_time_evolution
-from halogtf.io.write import write_profile_snapshot, write_log_entry, write_time_evolution
 from halogtf.evolve.transport import conduct_implicit_tcool_dulim
 from halogtf.evolve.hydrostatic import revirialize, STATUS_SHELL_CROSSING #, compute_mass
 from halogtf.evolve.split import check_drfrac_split, check_drfrac_merge, split_grid, merge_grid, STATUS_SPLITS, STATUS_MERGES
 from halogtf.util.calc_runtime import low_kn_boost, calc_ltemp
 
-def run_until_stop(state, start_step, **kwargs):
-    """
-    Repeatedly step forward until t >= t_halt or halting criterion met.
-    """
+def run_until_stop(state, start_step, steps=None, duration=None, rho0=None):
+    """Check the current state, then advance until an accepted step meets a limit."""
+
     ##################
     ### Set locals ###
     ##################
 
     # User halting criteria
-    steps       = kwargs.get('steps', None)
-    time_limit  = kwargs.get('stoptime', None)
-    rho0_limit  = kwargs.get('rho0', None)
-    step_i      = state.step_count if steps is not None else None
-    time_i      = state.t if time_limit is not None else None
+    start_time = state.t
+    rho0_limit = rho0
 
     # Locals for speed + type hardening
     config = state.config
     io = config.io; num = config.num; grid = config.grid; stop = config.stop
     
     t_evol = bool(io.t_evol); profiles = bool(io.profiles); chatter = bool(io.chatter)
-    t_halt = float(stop.t_halt); rho0_halt = float(stop.rho0_halt)
+    t_halt = float(stop.t_halt); rho0_halt = float(stop.rho0_halt); v0_halt = stop.v0_halt
     drho_tevol = float(io.drho_tevol); drho_prof = float(io.drho_prof)
     nlog = int(io.nlog); nupdate = int(io.nupdate); ncheckpoint = io.ncheckpoint
 
@@ -39,15 +35,50 @@ def run_until_stop(state, start_step, **kwargs):
     du_boost = num.du_boost
     kn_width = num.kn_width
 
-    # Preallocate working arrays for main loop
-    # Found that preallocating for conduction tridiagonal solve does not save time
-    a_alloc, b_alloc, c_alloc, y_alloc, x_alloc, gam_alloc, work_n1, work_n2, work_nint = allocate_work_arrays(state.n)
+    def stopping_reason():
+        density = state.rho[0]
+        v2_0 = state.v2[0]
+        if not math.isfinite(density):
+            return "central density is nonfinite"
+        if not math.isfinite(v2_0) or v2_0 < 0:
+            return "innermost squared velocity dispersion is invalid"
+        if math.isfinite(v0_halt) and math.sqrt(v2_0) >= v0_halt:
+            return "innermost velocity dispersion reached v0_halt"
+        if state.t > 50 and density > rho0_halt:
+            return "central density exceeds rho0_halt"
+        if rho0_limit is not None and density >= rho0_limit:
+            return "requested central density reached"
+        # Both time limits can be crossed in one step. Report the earlier deadline.
+        if state.t >= t_halt and (duration is None or t_halt - start_time <= duration):
+            return "absolute time limit t_halt reached"
+        if duration is not None and state.t - start_time >= duration:
+            return "requested duration reached"
+        if steps is not None and state.step_count - start_step >= steps:
+            return "requested step count reached"
+        return None
+    
+    reason = stopping_reason()
+    if state._checkpoint_to_replay is not None:
+        # A no-op resume must preserve any files written after the checkpoint.
+        if reason is None:
+            restore_checkpoint_outputs(state)
+
+    elif state.step_count == 0 and state.snapshot_index == 0:
+        # Initial state, so write the first profile and log entry. The time-evolution table is empty.
+        write_profile_snapshot(state)
+        write_time_evolution(state, last=reason is not None)
+        write_log_entry(state, start_step)
+
+    if reason is None:
+        # Preallocate working arrays for main loop
+        # Found that preallocating for conduction tridiagonal solve does not save time
+        a_alloc, b_alloc, c_alloc, y_alloc, x_alloc, gam_alloc, work_n1, work_n2, work_nint = allocate_work_arrays(state.n)
 
     #################
     ### Main loop ###
     #################
 
-    while state.t < t_halt:
+    while reason is None:
 
         ###########################
         ### 1. Prepare timestep ###
@@ -105,17 +136,11 @@ def run_until_stop(state, start_step, **kwargs):
         ### 4. Halting and Output Triggers ###
         ######################################
         rho0 = state.rho[0]
-        invalid = not np.isfinite(rho0)
 
-        # Triggering criteria
-        density_stop = rho0 > rho0_halt and state.t > 50
-        user_stop = (
-            (steps is not None and step_count - step_i >= steps)
-            or (time_limit is not None and state.t - time_i >= time_limit)
-            or (rho0_limit is not None and rho0 >= rho0_limit)
-        )
-        final = invalid or density_stop or user_stop or state.t >= t_halt
-        checkpoint_due = step_count % ncheckpoint == 0 and not invalid
+        reason = stopping_reason()
+        final = reason is not None
+        checkpoint_due = (step_count % ncheckpoint == 0 and math.isfinite(rho0)
+                          and math.isfinite(state.v2[0]) and state.v2[0] >= 0)
         force_output = checkpoint_due or final
 
         profile_due = profiles and abs(rho0 - state.rho0_last_prof) / state.rho0_last_prof > drho_prof
@@ -141,18 +166,8 @@ def run_until_stop(state, start_step, **kwargs):
         # Check halting criteria
         if final:
             finalize_time_evolution(state)
-            if chatter:
-                if invalid:
-                    print("Simulation halted: central density is nonfinite")
-                elif density_stop:
-                    print("Simulation halted: central density exceeds halting value")
-                elif user_stop:
-                    print("Simulation halted: user stopping condition reached")
-            break
-
-    if state.t >= t_halt:
         if chatter:
-            print("Simulation halted: max time exceeded")
+            print(f"Simulation halted: {reason}")
 
 def integrate_time_step(state, config,                                          # State arrays
                         dt_prop, eps_du_eff, step_count,                        # Instantaneous variables

@@ -245,4 +245,6 @@ snapshot = load_snapshot_bundle(str(model_dir))  # latest saved snapshot
 For `logfile.txt`, use `np.genfromtxt(path, skip_header=1)` for the numerical
 body (`N/A` becomes NaN), then assign the 15 names above manually. Whitespace
 splitting the header would incorrectly split `<du lim>` and `<dr lim>`.
-`State.from_dir()` is not implemented: reading outputs does not resume a run.
+To continue a simulation, load its rolling checkpoint with
+`State.from_checkpoint(model_dir)`, then call `state.run()`. Loading is
+read-only. When the run advances, it restores the checkpoint's output boundary.

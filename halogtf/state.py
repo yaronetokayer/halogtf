@@ -496,53 +496,32 @@ class State:
         if config.io.chatter:
             print("State initialized.")
 
-    def run(self, steps=None, stoptime=None, rho0=None):
+    def run(self, steps=None, duration=None, rho0=None,):
         """
         Run the simulation until a halting criterion is met.
-        User can set halting criteria to run for a specified duration.
-        The first satisfied user or configuration criterion stops the run.
-        The configured density limit is checked only after t > 50 (in t_s).
+        Limits are checked on entry and after each accepted step. The first
+        state satisfying any limit ends this call. A timestep can cross a
+        threshold. Only the configured density guard requires t > 50 t_s.
+        The innermost 1D dispersion limit, config.stop.v0_halt, applies
+        immediately, including when loading an existing checkpoint.
 
         Arguments 
         ---------
         steps : int, optional
             Number of steps to advance the simulation
-        stoptime : float, optional
-            Amount of simulation time by which to advance the simulation
+        duration : float, optional
+            Additional simulation time in t_s units, measured from this call.
         rho0: float, optional
             Maximum innermost-cell density in units of rho_s
         """
         from halogtf.evolve.integrator import run_until_stop
-        from halogtf.io.write import write_log_entry, write_profile_snapshot, write_time_evolution
-        from halogtf.io.checkpoint import restore_checkpoint_outputs
         from time import time as _now
 
+        if duration is not None and (np.isnan(duration) or duration < 0):
+            raise ValueError("duration must be nonnegative")
+
         start = _now()
-        start_step = self.step_count
-
-        # Prepare kwargs for run_until_stop if any halting criteria are provided
-        kwargs = {}
-        if steps is not None:
-            kwargs['steps'] = steps
-        if stoptime is not None:
-            kwargs['stoptime'] = stoptime
-        if rho0 is not None:
-            kwargs['rho0'] = rho0
-
-        if self._checkpoint_to_replay is not None:
-            if self.t >= self.config.stop.t_halt:
-                print("Loaded snapshot occurs after halting time.")
-                return
-            restore_checkpoint_outputs(self)
-
-        elif self.step_count == 0:
-            # Write initial state to disk 
-            write_profile_snapshot(self)
-            write_time_evolution(self)
-            write_log_entry(self, start_step)
-
-        # Integrate forward in time until a halting criterion is met
-        run_until_stop(self, start_step, **kwargs)
+        run_until_stop(self, self.step_count, steps=steps, duration=duration, rho0=rho0)
 
         end = _now()
         _print_time(start, end, funcname="run()")
