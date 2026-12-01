@@ -185,7 +185,6 @@ for conversions and the corresponding `state.char` attributes.
 
 `stop.t_halt` is an **absolute** simulation time. `run(duration=...)` measures
 additional time from the beginning of that call, in the same units.
-`stoptime` remains available as a deprecated keyword alias.
 
 ### Reusing initial conditions
 

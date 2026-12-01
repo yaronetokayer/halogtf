@@ -166,8 +166,9 @@ def run_until_stop(state, start_step, steps=None, duration=None, rho0=None):
         # Check halting criteria
         if final:
             finalize_time_evolution(state)
-        if chatter:
-            print(f"Simulation halted: {reason}")
+            
+    if chatter:
+        print(f"Simulation halted: {reason}")
 
 def integrate_time_step(state, config,                                          # State arrays
                         dt_prop, eps_du_eff, step_count,                        # Instantaneous variables
